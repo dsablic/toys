@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amp Loudness Visualizer</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/skeleton/2.0.4/skeleton.min.css">
+  <link rel="stylesheet" href="../../shared/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@2.1.0"></script>
+  <style>
+    /* App-specific styles only */
+    @media (max-width: 768px) {
+      .container {
+        padding: 0 1rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="row">
+      <div class="twelve columns">
+        <h1>Amp Loudness Visualizer</h1>
+      </div>
+    </header>
+
+    <main class="row">
+      <section class="five columns">
+        <div class="panel">
+          <h2>Controls</h2>
+
+          <div class="control-group">
+            <label for="ampPower">Amp Power (W): <span class="value-display" id="ampPowerVal">20</span></label>
+            <input type="range" id="ampPower" min="1" max="100" value="20" class="u-full-width"
+                   aria-describedby="ampPowerVal" aria-label="Amplifier power in watts">
+          </div>
+
+          <div class="control-group">
+            <label for="speakerInput">Speaker (autocomplete):</label>
+            <input list="speakerList" id="speakerInput" value="Celestion G12M-65 Creamback" class="u-full-width"
+                   aria-describedby="speaker-help" aria-label="Select speaker type with sensitivity rating">
+            <div id="speaker-help" class="sr-only">Choose from available speaker models with dB sensitivity ratings</div>
+            <datalist id="speakerList">
+              <option value="Celestion G12M-65 Creamback (97 dB @1W)">
+              <option value="Celestion Vintage 30 (95 dB @1W)">
+              <option value="Celestion G12H 75 (98 dB @1W)">
+              <option value="Celestion Greenback 25 (96 dB @1W)">
+              <option value="Celestion G12K-100 (100 dB @1W)">
+              <option value="Jensen C12N (96 dB @1W)">
+              <option value="Eminence Legend 1258 (99 dB @1W)">
+              <option value="Celestion Alnico Blue (99 dB @1W)">
+              <option value="Celestion G12T-75 (97 dB @1W)">
+            </datalist>
+          </div>
+
+          <div class="control-group">
+            <label for="attenuator">Attenuator Level (dB): <span class="value-display" id="attenuatorVal">0</span></label>
+            <input type="range" id="attenuator" min="0" max="40" value="0" class="u-full-width"
+                   aria-describedby="attenuatorVal" aria-label="Attenuator level in decibels">
+          </div>
+
+          <div class="control-group">
+            <label for="distance">Listening Distance (m): <span class="value-display" id="distanceVal">1</span></label>
+            <input type="range" id="distance" min="0.5" max="10" step="0.1" value="1" class="u-full-width"
+                   aria-describedby="distanceVal" aria-label="Listening distance in meters">
+          </div>
+
+          <section class="results" role="region" aria-labelledby="results-heading">
+            <h3 id="results-heading" class="sr-only">Calculation Results</h3>
+            <div class="result-row"><strong>Power Out:</strong> <span id="powerOut" aria-live="polite">20</span> W</div>
+            <div class="result-row"><strong>SPL @ distance:</strong> <span id="spl" aria-live="polite">110</span> dB</div>
+            <div class="result-row"><strong>Perceived Loudness:</strong> <span id="loudness" aria-live="polite">Full</span></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="seven columns">
+        <div class="panel">
+          <div class="chart-container">
+            <h3 class="chart-title">
+              <span class="desktop-title">Sound Pressure Level vs Attenuation</span>
+              <span class="mobile-title">SPL vs Attenuation</span>
+            </h3>
+            <canvas id="splChart" role="img" aria-label="Chart showing sound pressure level decreasing as attenuation increases"></canvas>
+          </div>
+
+          <div class="chart-container">
+            <h3 class="chart-title">
+              <span class="desktop-title">Relative Loudness vs Attenuation</span>
+              <span class="mobile-title">Loudness vs Attenuation</span>
+            </h3>
+            <canvas id="loudnessChart" role="img" aria-label="Chart showing relative loudness decreasing in steps as attenuation increases"></canvas>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const ampSlider = document.getElementById('ampPower')
+    const ampPowerVal = document.getElementById('ampPowerVal')
+    const speakerInput = document.getElementById('speakerInput')
+    const attenuatorSlider = document.getElementById('attenuator')
+    const attenuatorVal = document.getElementById('attenuatorVal')
+    const distanceSlider = document.getElementById('distance')
+    const distanceVal = document.getElementById('distanceVal')
+
+    const powerOutSpan = document.getElementById('powerOut')
+    const splSpan = document.getElementById('spl')
+    const loudnessSpan = document.getElementById('loudness')
+
+    const getSpeakerSensitivity = () => {
+      const match = speakerInput.value.match(/\((\d+)\s*dB/)
+      return match ? parseFloat(match[1]) : 97
+    }
+
+    const getDescriptiveLoudness = (spl) => {
+      if (spl < 20) return "Barely audible / rustling leaves"
+      else if (spl < 40) return "Whisper / quiet library"
+      else if (spl < 60) return "Normal conversation"
+      else if (spl < 80) return "Busy street / loud talk"
+      else if (spl < 90) return "Vacuum cleaner / loud music"
+      else if (spl < 100) return "Heavy traffic / rock rehearsal"
+      else if (spl < 110) return "Jackhammer / live band on stage"
+      else if (spl < 120) return "Very loud concert / chain saw"
+      else return "Painful / threshold of hearing"
+    }
+
+    const getRelativeLoudness = (attenuation) => {
+      if (attenuation >= 30) return 0.125
+      else if (attenuation >= 20) return 0.25
+      else if (attenuation >= 10) return 0.5
+      return 1
+    }
+
+    const adjustSPLForDistance = (spl, distance) => {
+      return spl - 20 * Math.log10(distance)
+    }
+
+    // Charts setup
+    const splChartCtx = document.getElementById('splChart').getContext('2d')
+    const loudnessChartCtx = document.getElementById('loudnessChart').getContext('2d')
+
+    const splChart = new Chart(splChartCtx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'SPL (dB)',
+          data: [],
+          borderColor: '#3498db',
+          backgroundColor: 'rgba(52, 152, 219, 0.1)',
+          fill: false,
+          tension: 0.3,
+          pointBackgroundColor: [],
+          pointBorderColor: '#3498db',
+          pointRadius: 4
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            display: true,
+            position: 'top'
+          },
+          annotation: {
+            annotations: {
+              safe: { type: 'box', yMin: 0, yMax: 85, backgroundColor: 'rgba(46, 204, 113, 0.1)' },
+              caution: { type: 'box', yMin: 85, yMax: 100, backgroundColor: 'rgba(241, 196, 15, 0.1)' },
+              danger: { type: 'box', yMin: 100, yMax: 120, backgroundColor: 'rgba(231, 76, 60, 0.1)' }
+            }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            max: 120,
+            title: {
+              display: true,
+              text: 'Sound Pressure Level (dB)'
+            }
+          },
+          x: {
+            title: {
+              display: true,
+              text: 'Attenuation (dB)'
+            }
+          }
+        }
+      }
+    })
+
+    const loudnessChart = new Chart(loudnessChartCtx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Relative Loudness',
+          data: [],
+          borderColor: '#2ecc71',
+          backgroundColor: 'rgba(46, 204, 113, 0.1)',
+          fill: false,
+          tension: 0.3,
+          pointBackgroundColor: [],
+          pointBorderColor: '#2ecc71',
+          pointRadius: 4
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            display: true,
+            position: 'top'
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            max: 1,
+            title: {
+              display: true,
+              text: 'Relative Loudness'
+            }
+          },
+          x: {
+            title: {
+              display: true,
+              text: 'Attenuation (dB)'
+            }
+          }
+        }
+      }
+    })
+
+    const splColor = (spl) => {
+      if (spl < 85) return '#2ecc71'
+      else if (spl < 100) return '#f39c12'
+      else return '#e74c3c'
+    }
+
+    const updateCharts = (powerOut, spl, relLoudness, attenuation, distance) => {
+      const labels = []
+      const splData = []
+      const loudData = []
+      const pointColors = []
+
+      for (let att = 0; att <= 40; att += 2) {
+        labels.push(att)
+        const out = ampSlider.value * Math.pow(10, -att / 10)
+        const splVal = getSpeakerSensitivity() + 10 * Math.log10(out)
+        const splAdj = adjustSPLForDistance(splVal, distance)
+        const relL = getRelativeLoudness(att)
+
+        splData.push(splAdj)
+        loudData.push(relL)
+        pointColors.push(att === parseInt(attenuation) ? splColor(splAdj) : '#3498db')
+      }
+
+      splChart.data.labels = labels
+      splChart.data.datasets[0].data = splData
+      splChart.data.datasets[0].pointBackgroundColor = pointColors
+      splChart.update()
+
+      loudnessChart.data.labels = labels
+      loudnessChart.data.datasets[0].data = loudData
+      loudnessChart.data.datasets[0].pointBackgroundColor = pointColors.map(color => color === '#3498db' ? '#2ecc71' : color)
+      loudnessChart.update()
+    }
+
+    const updateValues = () => {
+      const ampPower = parseFloat(ampSlider.value)
+      const speakerSensitivity = getSpeakerSensitivity()
+      const attenuation = parseFloat(attenuatorSlider.value)
+      const distance = parseFloat(distanceSlider.value)
+
+      ampPowerVal.textContent = ampPower
+      attenuatorVal.textContent = attenuation
+      distanceVal.textContent = distance.toFixed(1)
+
+      const powerOut = ampPower * Math.pow(10, -attenuation / 10)
+      powerOutSpan.textContent = powerOut.toFixed(3)
+
+      const splRaw = speakerSensitivity + 10 * Math.log10(powerOut)
+      const splAdj = adjustSPLForDistance(splRaw, distance)
+      splSpan.textContent = splAdj.toFixed(1)
+
+      const relLoudness = getRelativeLoudness(attenuation)
+      let loudnessText = ''
+      if (relLoudness === 1) loudnessText = 'Full'
+      else if (relLoudness === 0.5) loudnessText = '≈ Half'
+      else if (relLoudness === 0.25) loudnessText = '≈ 1/4'
+      else loudnessText = '≈ 1/8'
+
+      loudnessSpan.textContent = `${loudnessText} (${getDescriptiveLoudness(splAdj)})`
+
+      updateCharts(powerOut, splRaw, relLoudness, attenuation, distance)
+    }
+
+    // Event listeners
+    ampSlider.addEventListener('input', updateValues)
+    speakerInput.addEventListener('input', updateValues)
+    attenuatorSlider.addEventListener('input', updateValues)
+    distanceSlider.addEventListener('input', updateValues)
+
+    // Initial render
+    updateValues()
+  </script>
+</body>
+</html>
